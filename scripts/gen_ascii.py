@@ -3,8 +3,10 @@
 
 Every character gets its own x position, so the grid stays aligned no matter
 which monospace font the viewer's browser picks. All motion is CSS inside the
-SVG (GitHub keeps it when it shows the image); the 3D parts are rendered here
-in Python as frames, the way donut.c does it, and the SVG flips through them.
+SVG (GitHub keeps it when it shows the image). The crystal is rendered here
+in Python as frames, the way donut.c does it, and the SVG flips through them;
+the portrait is lit the same way and then broken into pieces that fly apart
+and back together.
 
 Usage: python3 scripts/gen_ascii.py   (writes into assets/)
 """
@@ -552,21 +554,16 @@ def stack(theme):
     pcw, plh, pfs = 5.6, 10.2, 9.4
     bust = Bust()
     rows, cols = bust.rows, bust.cols
-    n_spin = 48
-    frames = []
-    for i in range(n_spin):
-        p = i / n_spin
-        frames.append(bust.render(2 * math.pi * (p * p * (3 - 2 * p))))
-    cells = frames[0]
+    cells = bust.render(0.0)  # front view
     H = round(70 + rows * plh + 64)
     x0, y0 = 30, 72
     px0, py0 = x0, y0 + 26
     mats = ("ink", "hair", "skin", "teal", "shirt", "pack")
     colors = {(m, lv): f"{'abcdef'[i]}{lv}" for i, m in enumerate(mats) for lv in range(3)}
 
-    # one loop: assemble -> hold -> 3D spin -> hold -> shatter -> (gone) -> again
-    T, start = 13.0, 1.1
-    a_end, s_from, s_to, b_from, b_to = 0.13, 0.27, 0.67, 0.78, 0.95
+    # one loop: pieces fly together -> hold -> burst apart and fall -> again
+    T, start = 9.0, 1.1
+    a_end, b_from, b_to = 0.17, 0.72, 0.92
     css = BASE_CSS + """
 .ln{opacity:0;animation:fade .35s ease-out forwards}
 .sw{animation:sw 3s ease-in-out infinite}
@@ -574,8 +571,6 @@ def stack(theme):
 .pc{transform-box:fill-box;transform-origin:center}
 """
     css += "".join(f".{v}{{fill:{mix(t[m], t['panel'], (0, .28, .5)[lv])}}}" for (m, lv), v in colors.items())
-    css += (f".shards{{animation:shards {T}s step-end {start}s infinite}}"
-            f"@keyframes shards{{0%{{opacity:1}}{s_from * 100:.2f}%{{opacity:0}}{s_to * 100:.2f}%{{opacity:1}}}}")
     body = [window(t, W, H, "rhmatzeka@jakarta: ~/stack")]
     body.append(f'<text x="{x0}" y="{y0}" fill="{t["prompt"]}" font-size="14">$</text>')
     body.append(f'<g font-size="14">{typed(x0 + 16, y0, "neofetch", 8.4, 0.2, 0.07, t["text"])}</g>')
@@ -618,15 +613,6 @@ def stack(theme):
         pieces.append(f'<g class="pc p{i}">{grid_group(px0, py0, pcw, pfs, grid_text(g, colors, plh / pcw))}</g>')
     body.append(f'<g class="shards" clip-path="url(#pclip)" font-weight="bold">{"".join(pieces)}</g>')
 
-    # 3D spin, shown frame by frame between s_from and s_to
-    n = len(frames)
-    css += flipbook_css("sf", T, n * T / ((s_to - s_from) * T))
-    spin_svg = "".join(
-        f'<g class="sf" style="animation-delay:{start + s_from * T + i * (s_to - s_from) * T / n:.3f}s">'
-        f'{grid_text(f, colors, plh / pcw)}</g>'
-        for i, f in enumerate(frames)
-    )
-    body.append(f'<g font-weight="bold">{grid_group(px0, py0, pcw, pfs, spin_svg)}</g>')
     pw = cols * pcw
     defs = (f'<clipPath id="pclip"><rect x="0" y="44" width="{f1(px0 + pw + 20)}" height="{H - 50}"/></clipPath>')
 
@@ -675,10 +661,10 @@ def stack(theme):
     body.append(f'<g class="fade" style="animation-delay:2.5s" font-size="14">'
                 f'<text x="{x0}" y="{cy}" fill="{t["prompt"]}">$</text>'
                 f'<rect class="cur" x="{x0 + 16}" y="{cy - 12}" width="8.4" height="15" fill="{t["text"]}"/></g>')
-    # without motion: show the whole portrait (first spin frame), still
+    # without motion: the portrait, assembled and still
     css += """@media (prefers-reduced-motion:reduce){*{animation:none!important}
-.ty,.fade,.ln{opacity:1!important;transform:none!important}.pc{opacity:0!important}.sf0{opacity:1!important}}"""
-    body_s = "".join(body).replace('<g class="sf" ', '<g class="sf sf0" ', 1)
+.ty,.fade,.ln{opacity:1!important;transform:none!important}.pc{opacity:1!important;transform:none!important}}"""
+    body_s = "".join(body)
     alt = ("Tech stack: TypeScript, React, Next.js, Svelte, Tailwind, Node.js, Solidity, Rust, Python, "
            "Laravel, Flutter, Postgres. Ships on Monad, Base, Solana, Ethereum, Avalanche, Algorand. "
            "Daily driver: Debian, Hyprland, Neovim, Ghostty, Obsidian, Git.")
