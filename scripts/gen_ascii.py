@@ -602,7 +602,7 @@ def anim_decode(t, cells, p, start, H):
 ANIMS = ("shatter", "print", "sand", "wave", "decode")
 
 
-def stack(theme, anim="shatter"):
+def stack(theme, anim="decode"):
     t = THEMES[theme]
     W = 800
     cells, rows, cols = portrait()
