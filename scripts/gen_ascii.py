@@ -29,7 +29,7 @@ THEMES = {
         shine="#ffffff", prompt=GREEN, key=YELLOW,
         tags=(YELLOW, BLUE, GREEN),
         gem=(YELLOW, PINK, BLUE, GREEN),
-        ink="#FFF6E5", skin="#F4C9A1", teal="#7FD0CB", shirt="#9aa3ad", pack="#5b6573",
+        ink="#FFF6E5", hair="#9aa6c2", skin="#F4C9A1", teal="#7FD0CB", shirt="#c3c9d1", pack="#7d88a6",
         dots=(PINK, YELLOW, GREEN), dot_stroke=None,
     ),
     "light": dict(
@@ -39,7 +39,7 @@ THEMES = {
         shine="#FFD23F", prompt="#1f8a4c", key="#b3361f",
         tags=("#a87700", "#1f6fd1", "#1f8a4c"),
         gem=("#e0a800", "#E0457F", "#1f6fd1", "#1f8a4c"),
-        ink="#111111", skin="#c47f4a", teal="#21857f", shirt="#7a7a7a", pack="#3a3a3a",
+        ink="#111111", hair="#222222", skin="#c47f4a", teal="#21857f", shirt="#6f6f6f", pack="#3a3a3a",
         dots=(PINK, "#ffffff", GREEN), dot_stroke="#111111",
     ),
 }
@@ -91,21 +91,36 @@ def grid_text(cells, colors, lh_ratio):
     """cells: {(row, col): (char, colour_key)} -> compact SVG text in grid units.
 
     Wrap the result in grid_group(): x is the column number and one row is
-    lh_ratio units tall, so the numbers stay short.
+    lh_ratio units tall. Each unbroken run of characters is one <text> whose
+    textLength pins it to the grid, so alignment survives any monospace font.
     """
-    rows = {}
-    for (r, c), (ch, k) in cells.items():
-        rows.setdefault((k, r), []).append((c, ch))
+    by_row = {}
+    for (r, c), v in cells.items():
+        by_row.setdefault(r, {})[c] = v
     out = []
-    for k in sorted({k for k, _ in rows}, key=str):
-        spans = []
-        for (kk, r), items in sorted(rows.items(), key=lambda kv: (str(kv[0][0]), kv[0][1])):
-            if kk != k:
-                continue
-            items.sort()
-            spans.append(f'<tspan x="{" ".join(str(c) for c, _ in items)}" y="{f2(r * lh_ratio)}">'
-                         f'{escape("".join(ch for _, ch in items))}</tspan>')
-        out.append(f'<text class="{colors[k]}">{"".join(spans)}</text>')
+    for r in sorted(by_row):
+        row = by_row[r]
+        cs = sorted(row)
+        segs, cur = [], [cs[0]]
+        for c in cs[1:]:
+            if c == cur[-1] + 1:
+                cur.append(c)
+            else:
+                segs.append(cur)
+                cur = [c]
+        segs.append(cur)
+        for seg in segs:
+            spans, run, key = [], "", None
+            for c in seg:
+                ch, k = row[c]
+                if k != key and run:
+                    spans.append(f'<tspan class="{colors[key]}">{escape(run)}</tspan>')
+                    run = ""
+                key = k
+                run += ch
+            spans.append(f'<tspan class="{colors[key]}">{escape(run)}</tspan>')
+            tl = f' textLength="{len(seg)}"' if len(seg) > 1 else ""
+            out.append(f'<text x="{seg[0]}" y="{f2(r * lh_ratio + 0.8)}"{tl}>{"".join(spans)}</text>')
     return "".join(out)
 
 
@@ -312,114 +327,211 @@ def hero(theme):
 
 # ---------------------------------------------------------------- portrait
 
-def portrait(cols=52):
-    """Avatar -> {(row, col): (char, region)}. Lines follow the direction of the drawing."""
-    im = Image.open(ROOT / "scripts" / "avatar.jpg").convert("RGB").crop((88, 66, 336, 400))
-    cw = im.width / cols
-    chh = cw / 0.55
-    rows = int(im.height / chh)
-    px = im.load()
+# ---------------------------------------------------------------- 3D bust
 
-    def region(R, G, B):
-        if R > 200 and G > 200 and B < 120:
-            return None
-        if 0.3 * R + 0.59 * G + 0.11 * B < 70:
-            return "ink"
-        if G > R and B > R:
-            return "teal"
-        if R > 200 and G > 160:
-            return "skin"
-        return "shirt"
+RAMP = ".,-~:;=!*#$@"
+# each material gets its own density range, so the drawn lines stay readable
+MAT_RAMP = {
+    "skin": ".,:;=+*",
+    "shirt": ".,-:;=+",
+    "teal": ",:;=+*%",
+    "hair": ":=*#%@@",
+    "pack": ":;=*#%%",
+    "ink": "-=+*#",
+}
 
-    cells = {}
-    for r in range(rows):
-        for c in range(cols):
-            x0, x1 = int(c * cw), int((c + 1) * cw)
-            y0, y1 = int(r * chh), min(im.height, int((r + 1) * chh))
-            cnt = {"ink": 0, "skin": 0, "teal": 0, "shirt": 0}
-            pts, tot = [], 0
-            for y in range(y0, y1):
-                for x in range(x0, x1):
-                    k = region(*px[x, y])
-                    tot += 1
-                    if k:
-                        cnt[k] += 1
-                        if k == "ink":
-                            pts.append((x - x0, y - y0))
-            if sum(cnt.values()) / tot < 0.3:
-                continue
-            ink = cnt["ink"] / tot
-            fill = max(("skin", "teal", "shirt"), key=lambda k: cnt[k])
-            if ink > 0.55:
-                cells[(r, c)] = ("@", "ink")
-            elif ink > 0.12:
-                mx = sum(p[0] for p in pts) / len(pts)
-                my = sum(p[1] for p in pts) / len(pts)
-                sxx = sum((p[0] - mx) ** 2 for p in pts)
-                syy = sum((p[1] - my) ** 2 for p in pts)
-                sxy = sum((p[0] - mx) * (p[1] - my) for p in pts)
-                an = (math.degrees(0.5 * math.atan2(2 * sxy, sxx - syy)) + 180) % 180
-                ecc = math.hypot(sxx - syy, 2 * sxy) / (sxx + syy + 1e-9)
-                if ecc < 0.35:
-                    ch = "#"
-                elif an < 22 or an > 158:
-                    ch = "-"
-                elif an < 68:
-                    ch = "\\"
-                elif an < 112:
-                    ch = "|"
+
+class Bust:
+    """A solid 3D bust built from the avatar's silhouette.
+
+    Every image row becomes an elliptical cross-section (round for the head,
+    flatter for the torso) and a backpack sits behind the torso. The avatar is
+    the texture on the front; the back gets hair, shirt, sleeves and the bag.
+    Frames are ray cast per character cell and lit like donut.c.
+    """
+
+    CROP = (80, 66, 344, 400)
+
+    def __init__(self, cols=56):
+        im = Image.open(ROOT / "scripts" / "avatar.jpg").convert("RGB").crop(self.CROP)
+        self.w, self.h = im.size
+        self.cols = cols
+        self.cwi = self.w / cols
+        self.chi = self.cwi / 0.55
+        self.rows = int(self.h / self.chi)
+        px = im.load()
+        mats = ("ink", "skin", "teal", "shirt")
+        # integral images per material, for box sampling
+        self.ii = {m: [[0] * (self.w + 1) for _ in range(self.h + 1)] for m in mats}
+        ext = []
+        for y in range(self.h):
+            lo = hi = None
+            run = {m: 0 for m in mats}
+            for x in range(self.w):
+                R, G, B = px[x, y]
+                if R > 200 and G > 200 and B < 120:
+                    m = None
                 else:
-                    ch = "/"
-                cells[(r, c)] = (ch, "ink")
-            else:
-                cells[(r, c)] = ({"skin": ".", "teal": "%", "shirt": ":"}[fill], fill)
-    return cells, rows, cols
-
-
-def spin_frames(cells, rows, cols, n):
-    """Rotate the portrait around a vertical axis, with a back side, z-buffered."""
-    ext = {}
-    for (r, c) in cells:
-        lo, hi = ext.get(r, (c, c))
-        ext[r] = (min(lo, c), max(hi, c))
-    torso_from = min(r for (r, c), (_, k) in cells.items() if k == "teal")
-    x_axis = sum(c for (_, c) in cells) / len(cells)
-    pts = []
-    for (r, c), (ch, k) in cells.items():
-        lo, hi = ext[r]
-        mid, half = (lo + hi) / 2, (hi - lo) / 2 + 0.6
-        u = max(-1.0, min(1.0, (c - mid) / half))
-        nz = math.sqrt(max(0.0, 1 - u * u))
-        z = (0.85 if r < torso_from else 0.42) * half * nz
-        pts.append((r, c - x_axis, z, u, nz, ch, k, 1))
-        # back side: hair on the head, backpack on the torso, sleeves at the edges
-        if r < torso_from:
-            bch, bk = ("@" if nz > 0.5 else "#"), "ink"
-        elif abs(u) > 0.62:
-            bch, bk = "%", "teal"
-        else:
-            bch, bk = ("#" if nz > 0.55 else "="), "pack"
-        pts.append((r, c - x_axis, -z, u, -nz, bch, bk, -1))
-    frames = []
-    for i in range(n):
-        p = i / n
-        th = 2 * math.pi * (p * p * (3 - 2 * p))  # ease in and out
-        ct, st = math.cos(th), math.sin(th)
-        zbuf, out = {}, {}
-        for r, x, z, u, nz, ch, k, side in pts:
-            xr = x * ct + z * st
-            zr = -x * st + z * ct
-            col = round(x_axis + xr)
-            key = (r, col)
-            if key in zbuf and zbuf[key] >= zr - (0.01 if side > 0 else -0.01):
+                    if lo is None:
+                        lo = x
+                    hi = x
+                    L = 0.3 * R + 0.59 * G + 0.11 * B
+                    m = "ink" if L < 70 else "teal" if (G > R and B > R) else "skin" if (R > 200 and G > 160) else "shirt"
+                for k in mats:
+                    run[k] += 1 if m == k else 0
+                    self.ii[k][y + 1][x + 1] = self.ii[k][y][x + 1] + run[k]
+            ext.append((lo, hi))
+        # smooth the silhouette a little so the solid has no jagged steps
+        self.sec = []
+        for y in range(self.h):
+            win = [ext[j] for j in range(max(0, y - 3), min(self.h, y + 4)) if ext[j][0] is not None]
+            if not win or ext[y][0] is None:
+                self.sec.append(None)
                 continue
-            zbuf[key] = zr
-            facing = -u * st * (1 if side > 0 else -1) + nz * ct
-            if i and facing < 0.28:
-                ch = "." if facing < 0.12 else ":"
-            out[key] = (ch, k)
-        frames.append(out)
-    return frames
+            lo = sum(e[0] for e in win) / len(win)
+            hi = sum(e[1] for e in win) / len(win)
+            self.sec.append(((lo + hi) / 2, (hi - lo) / 2 + 1.5))
+        # where the shoulders start (first teal), and the chin/neck band
+        self.torso_y = next(y for y in range(self.h) if self.box(0, y, self.w, y + 1)["teal"] > 3)
+        self.neck_y = self.torso_y - 22
+        xs = [s[0] for s in self.sec if s]
+        self.axis = sum(xs) / len(xs)
+        self.lines = self._line_art(px)
+
+    def _line_art(self, px):
+        """Per cell: a line character that follows the drawing, '@' for solid ink, or None."""
+        grid = {}
+        for r in range(self.rows):
+            for c in range(self.cols):
+                x0, x1 = int(c * self.cwi), int((c + 1) * self.cwi)
+                y0, y1 = int(r * self.chi), min(self.h, int((r + 1) * self.chi))
+                pts, tot = [], 0
+                for y in range(y0, y1):
+                    for x in range(x0, x1):
+                        R, G, B = px[x, y]
+                        tot += 1
+                        if not (R > 200 and G > 200 and B < 120) and 0.3 * R + 0.59 * G + 0.11 * B < 70:
+                            pts.append((x - x0, y - y0))
+                ink = len(pts) / max(tot, 1)
+                if ink > 0.55:
+                    grid[(r, c)] = "@"
+                elif ink > 0.12:
+                    mx = sum(p[0] for p in pts) / len(pts)
+                    my = sum(p[1] for p in pts) / len(pts)
+                    sxx = sum((p[0] - mx) ** 2 for p in pts)
+                    syy = sum((p[1] - my) ** 2 for p in pts)
+                    sxy = sum((p[0] - mx) * (p[1] - my) for p in pts)
+                    an = (math.degrees(0.5 * math.atan2(2 * sxy, sxx - syy)) + 180) % 180
+                    ecc = math.hypot(sxx - syy, 2 * sxy) / (sxx + syy + 1e-9)
+                    grid[(r, c)] = ("#" if ecc < 0.35 else "-" if an < 22 or an > 158 else
+                                    "\\" if an < 68 else "|" if an < 112 else "/")
+        return grid
+
+    def box(self, x0, y0, x1, y1):
+        x0, x1 = max(0, int(x0)), min(self.w, int(x1))
+        y0, y1 = max(0, int(y0)), min(self.h, int(y1))
+        if x1 <= x0 or y1 <= y0:
+            return {m: 0 for m in self.ii}
+        return {m: a[y1][x1] - a[y0][x1] - a[y1][x0] + a[y0][x0] for m, a in self.ii.items()}
+
+    def depth_ratio(self, y):
+        # round head, flatter torso, blended over the neck
+        if y < self.neck_y:
+            return 0.92
+        if y > self.torso_y + 25:
+            return 0.5
+        f = (y - self.neck_y) / (self.torso_y + 25 - self.neck_y)
+        return 0.92 + (0.5 - 0.92) * f
+
+    def front_material(self, x, y):
+        c = self.box(x - self.cwi * 0.55, y - self.chi * 0.5, x + self.cwi * 0.55, y + self.chi * 0.5)
+        tot = sum(c.values())
+        if tot == 0:
+            return "skin" if y < self.torso_y else "shirt"
+        if c["ink"] / tot > 0.2:
+            return "ink"
+        return max(("skin", "teal", "shirt"), key=lambda k: c[k])
+
+    def back_material(self, rel, y):
+        if y < self.neck_y + 6:
+            return "hair"
+        if y < self.torso_y:
+            return "skin"
+        return "teal" if abs(rel) > 0.64 else "shirt"
+
+    def render(self, theta, light=(-0.4, 0.45, 0.8)):
+        ln = math.sqrt(sum(v * v for v in light))
+        L = tuple(v / ln for v in light)
+        ct, st = math.cos(theta), math.sin(theta)
+        out = {}
+        for r in range(self.rows):
+            y = (r + 0.5) * self.chi
+            yi = min(self.h - 1, int(y))
+            sec = self.sec[yi]
+            if not sec:
+                continue
+            cx, a = sec
+            b = a * self.depth_ratio(y)
+            # slope of the silhouette gives the up/down tilt of the surface
+            up = self.sec[max(0, yi - 4)]
+            dn = self.sec[min(self.h - 1, yi + 4)]
+            slope = ((dn[1] if dn else a) - (up[1] if up else a)) / 8.0
+            parts = [("body", cx, 0.0, a, b)]
+            if y > self.torso_y + 6:
+                parts.append(("pack", cx + a * 0.05, -b * 0.82, a * 0.5, b * 0.5))
+            for c in range(self.cols):
+                dx = (c + 0.5) * self.cwi - self.axis
+                best = None
+                for name, pcx, pcz, pa, pb in parts:
+                    u0 = self.axis + dx * ct - pcx
+                    w0 = dx * st - pcz
+                    A = st * st / (pa * pa) + ct * ct / (pb * pb)
+                    B = 2 * (-u0 * st / (pa * pa) + w0 * ct / (pb * pb))
+                    C = u0 * u0 / (pa * pa) + w0 * w0 / (pb * pb) - 1
+                    disc = B * B - 4 * A * C
+                    if disc < 0:
+                        continue
+                    tz = (-B + math.sqrt(disc)) / (2 * A)
+                    if best is None or tz > best[0]:
+                        best = (tz, name, pcx, pcz, pa, pb)
+                if best is None:
+                    continue
+                tz, name, pcx, pcz, pa, pb = best
+                ox = self.axis + dx * ct - tz * st
+                oz = dx * st + tz * ct
+                ex, ez = (ox - pcx) / (pa * pa), (oz - pcz) / (pb * pb)
+                el = math.hypot(ex, ez) or 1.0
+                ex, ez = ex / el, ez / el
+                ny = slope * 0.9 if name == "body" else 0.0
+                nx, nz = ex * ct + ez * st, -ex * st + ez * ct
+                nl = math.sqrt(nx * nx + ny * ny + nz * nz)
+                lum = 0.22 + 0.78 * max(0.0, (nx * L[0] + ny * L[1] + nz * L[2]) / nl)
+                line = None
+                if name == "pack":
+                    mat = "pack"
+                elif oz >= 0:
+                    line = self.lines.get((r, min(self.cols - 1, max(0, int(ox / self.cwi)))))
+                    mat = "hair" if line == "@" else self.front_material(ox, y)
+                    if mat == "ink" and line is None:
+                        mat = "skin" if y < self.torso_y else "shirt"
+                else:
+                    mat = self.back_material((ox - pcx) / pa, y)
+                level = 0 if lum > 0.6 else 1 if lum > 0.36 else 2
+                if line and line != "@":
+                    # drawn line on the surface: keep its stroke, dim it on the dark side
+                    face = nx * 0 + nz  # how much this bit faces the viewer
+                    ch = line if face > 0.45 else ("." if face < 0.2 else ":")
+                    out[(r, c)] = (ch, ("ink", 0 if lum > 0.36 else 1))
+                    continue
+                ramp = MAT_RAMP[mat]
+                out[(r, c)] = (ramp[min(len(ramp) - 1, int(lum * len(ramp)))], (mat, level))
+        return out
+
+
+def mix(c1, c2, f):
+    a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * f):02x}" for x, y in zip(a, b))
 
 
 def shards(cells, count, seed=7):
@@ -438,12 +550,19 @@ def stack(theme):
     t = THEMES[theme]
     W = 800
     pcw, plh, pfs = 5.6, 10.2, 9.4
-    cells, rows, cols = portrait()
+    bust = Bust()
+    rows, cols = bust.rows, bust.cols
+    n_spin = 48
+    frames = []
+    for i in range(n_spin):
+        p = i / n_spin
+        frames.append(bust.render(2 * math.pi * (p * p * (3 - 2 * p))))
+    cells = frames[0]
     H = round(70 + rows * plh + 64)
     x0, y0 = 30, 72
     px0, py0 = x0, y0 + 26
-    colors = {k: k[0] for k in ("ink", "skin", "teal", "shirt", "pack")}
-    colors["shirt"] = "h"
+    mats = ("ink", "hair", "skin", "teal", "shirt", "pack")
+    colors = {(m, lv): f"{'abcdef'[i]}{lv}" for i, m in enumerate(mats) for lv in range(3)}
 
     # one loop: assemble -> hold -> 3D spin -> hold -> shatter -> (gone) -> again
     T, start = 13.0, 1.1
@@ -454,7 +573,7 @@ def stack(theme):
 @keyframes sw{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
 .pc{transform-box:fill-box;transform-origin:center}
 """
-    css += "".join(f".{v}{{fill:{t[k]}}}" for k, v in colors.items())
+    css += "".join(f".{v}{{fill:{mix(t[m], t['panel'], (0, .28, .5)[lv])}}}" for (m, lv), v in colors.items())
     css += (f".shards{{animation:shards {T}s step-end {start}s infinite}}"
             f"@keyframes shards{{0%{{opacity:1}}{s_from * 100:.2f}%{{opacity:0}}{s_to * 100:.2f}%{{opacity:1}}}}")
     body = [window(t, W, H, "rhmatzeka@jakarta: ~/stack")]
@@ -500,7 +619,6 @@ def stack(theme):
     body.append(f'<g class="shards" clip-path="url(#pclip)" font-weight="bold">{"".join(pieces)}</g>')
 
     # 3D spin, shown frame by frame between s_from and s_to
-    frames = spin_frames(cells, rows, cols, 44)
     n = len(frames)
     css += flipbook_css("sf", T, n * T / ((s_to - s_from) * T))
     spin_svg = "".join(
