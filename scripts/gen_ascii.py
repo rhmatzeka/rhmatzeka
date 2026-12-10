@@ -804,7 +804,7 @@ def btn_decode(label, c, idx):
     return round(w), h, css, f'<g font-size="{fs}" font-weight="bold">{"".join(parts)}</g>'
 
 
-def button(label, color, theme="dark", style="decode", idx=0):
+def button(label, color, theme="dark", style="type", idx=0):
     c = btn_colors(theme, color)
     fn = {"type": btn_type, "snake": btn_snake, "key": btn_key, "decode": btn_decode}[style]
     w, h, css, body = fn(label, c, idx)
@@ -836,8 +836,8 @@ def main():
     for theme in THEMES:
         (ASSETS / f"ascii-hero-{theme}.svg").write_text(hero(theme), encoding="utf-8")
         (ASSETS / f"ascii-stack-{theme}.svg").write_text(stack(theme), encoding="utf-8")
-    for name, color in BUTTONS:
-        (ASSETS / f"ascii-btn-{name}.svg").write_text(button(name, color), encoding="utf-8")
+        for i, (name, color) in enumerate(BUTTONS):
+            (ASSETS / f"ascii-btn-{name}-{theme}.svg").write_text(button(name, color, theme, idx=i), encoding="utf-8")
     print("ok")
 
 
