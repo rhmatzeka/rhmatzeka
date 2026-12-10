@@ -33,6 +33,7 @@ THEMES = {
         gem=(YELLOW, PINK, BLUE, GREEN),
         ink="#FFF6E5", hair="#aab4c4", skin="#F4C9A1", teal="#7FD0CB", shirt="#9aa3ad",
         dots=(PINK, YELLOW, GREEN), dot_stroke=None,
+        scanhl=GREEN, wavehl="#ffffff", wavehl2=YELLOW,
     ),
     "light": dict(
         panel="#FFF6E5", border="#111111", bar="#FFD23F", title="#111111",
@@ -43,6 +44,7 @@ THEMES = {
         gem=("#e0a800", "#E0457F", "#1f6fd1", "#1f8a4c"),
         ink="#111111", hair="#111111", skin="#c47f4a", teal="#21857f", shirt="#6f6f6f",
         dots=(PINK, "#ffffff", GREEN), dot_stroke="#111111",
+        scanhl="#1f8a4c", wavehl="#E0457F", wavehl2="#1f6fd1",
     ),
 }
 
@@ -336,7 +338,7 @@ DOT_DENSITY = {"skin": 0.12, "shirt": 0.3, "teal": 0.45, "hair": 0.9}
 DOT_BIT = {(0, 0): 0, (0, 1): 1, (0, 2): 2, (0, 3): 6, (1, 0): 3, (1, 1): 4, (1, 2): 5, (1, 3): 7}
 
 
-def portrait(cols=60, crop=(80, 60, 344, 400)):
+def portrait(cols=60, crop=(80, 60, 344, 400), density=None):
     """Avatar -> {(row, col): (braille char, region)}.
 
     Each character cell holds 2x4 braille dots, so the drawing keeps its
@@ -397,7 +399,7 @@ def portrait(cols=60, crop=(80, 60, 344, 400)):
                     reg, line = "ink", True
                 else:
                     reg = max((k for k in cnt if k not in ("bg", "ink")), key=lambda k: cnt[k], default="skin")
-                if reg == "ink" or BAYER[gy % 4][gx % 4] / 16 < DOT_DENSITY[reg]:
+                if reg == "ink" or BAYER[gy % 4][gx % 4] / 16 < (density or DOT_DENSITY)[reg]:
                     bits |= 1 << bit
                     regs[reg] = regs.get(reg, 0) + 1
             if bits:
@@ -417,33 +419,33 @@ def shards(cells, count, seed=7):
     return [g for g in groups.values() if g]
 
 
-def stack(theme):
-    t = THEMES[theme]
-    W = 800
-    pcw = 5.3
-    plh, pfs = pcw / 0.55, pcw / 0.6
-    cells, rows, cols = portrait()
-    H = round(70 + rows * plh + 64)
-    x0, y0 = 30, 72
-    px0, py0 = x0, y0 + 26
-    colors = {m: m[0] for m in ("ink", "hair", "skin", "teal")}
-    colors["shirt"] = "g"
+def blocks_of(cells, bw, bh):
+    """Group cells into bw x bh blocks: {(block_row, block_col): {cell: value}}."""
+    out = {}
+    for (r, c), v in cells.items():
+        out.setdefault((r // bh, c // bw), {})[(r, c)] = v
+    return out
 
-    # one loop: pieces fly together -> hold -> burst apart and fall -> again
-    T, start = 9.0, 1.1
+
+class Pane:
+    """Where the portrait sits and how big a character cell is."""
+
+    def __init__(self, x, y, cw, rows, cols, colors):
+        self.x, self.y, self.cw = x, y, cw
+        self.lh, self.fs = cw / 0.55, cw / 0.6
+        self.rows, self.cols, self.colors = rows, cols, colors
+        self.w, self.h = cols * cw, rows * self.lh
+
+    def draw(self, cells, colors=None):
+        return grid_group(self.x, self.y, self.cw, self.fs,
+                          grid_text(cells, colors or self.colors, self.lh / self.cw))
+
+
+def anim_shatter(t, cells, p, start, H):
+    """Pieces fly together, hold, burst apart and fall, again."""
+    T = 9.0
     a_end, b_from, b_to = 0.17, 0.72, 0.92
-    css = BASE_CSS + """
-.ln{opacity:0;animation:fade .35s ease-out forwards}
-.sw{animation:sw 3s ease-in-out infinite}
-@keyframes sw{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
-.pc{transform-box:fill-box;transform-origin:center}
-"""
-    css += "".join(f".{v}{{fill:{t[m]}}}" for m, v in colors.items())
-    body = [window(t, W, H, "rhmatzeka@jakarta: ~/stack")]
-    body.append(f'<text x="{x0}" y="{y0}" fill="{t["prompt"]}" font-size="14">$</text>')
-    body.append(f'<g font-size="14">{typed(x0 + 16, y0, "neofetch", 8.4, 0.2, 0.07, t["text"])}</g>')
-
-    # pieces that fly together, and later burst apart and fall
+    css = ".pc{transform-box:fill-box;transform-origin:center}"
     rnd = random.Random(11)
     cx = sum(c for _, c in cells) / len(cells)
     cy = sum(r for r, _ in cells) / len(cells)
@@ -451,7 +453,7 @@ def stack(theme):
     for i, g in enumerate(shards(cells, 64)):
         gr = sum(r for r, _ in g) / len(g)
         gc = sum(c for _, c in g) / len(g)
-        dx, dy = (gc - cx) * pcw, (gr - cy) * plh
+        dx, dy = (gc - cx) * p.cw, (gr - cy) * p.lh
         dl = math.hypot(dx, dy) or 1.0
         sp = rnd.uniform(70, 150)
         vx = dx / dl * sp + rnd.uniform(-25, 25)
@@ -462,27 +464,173 @@ def stack(theme):
         def at(s):
             return vx * s, vy * s + grav * s * s, spin * s
 
-        steps = []
         ex, ey, er = at(1.0)
-        steps.append((0.0, ex, ey, er, 0, "cubic-bezier(.15,.75,.25,1)"))
-        steps.append((0.025, ex * 0.8, ey * 0.8, er * 0.8, 0.7, "cubic-bezier(.2,.7,.2,1)"))
-        steps.append((a_end + rnd.uniform(-0.03, 0.0), 0, 0, 0, 1, None))
-        steps.append((b_from, 0, 0, 0, 1, "linear"))
+        steps = [(0.0, ex, ey, er, 0, "cubic-bezier(.15,.75,.25,1)"),
+                 (0.025, ex * 0.8, ey * 0.8, er * 0.8, 0.7, "cubic-bezier(.2,.7,.2,1)"),
+                 (a_end + rnd.uniform(-0.03, 0.0), 0, 0, 0, 1, None),
+                 (b_from, 0, 0, 0, 1, "linear")]
         for s in (0.25, 0.5, 0.75, 1.0):
             px_, py_, pr_ = at(s)
             steps.append((b_from + (b_to - b_from) * s, px_, py_, pr_, max(0.0, 1 - s ** 1.6), "linear"))
         kf = "".join(
-            f"{p * 100:.2f}%{{transform:translate({f1(x)}px,{f1(y)}px) rotate({f1(r)}deg);opacity:{o:.2f}"
+            f"{q * 100:.2f}%{{transform:translate({f1(x)}px,{f1(y)}px) rotate({f1(r)}deg);opacity:{o:.2f}"
             + (f";animation-timing-function:{tf}" if tf else "") + "}"
-            for p, x, y, r, o, tf in steps
-        )
+            for q, x, y, r, o, tf in steps)
         css += f"@keyframes p{i}{{{kf}100%{{transform:translate({f1(ex)}px,{f1(ey)}px) rotate({f1(er)}deg);opacity:0}}}}"
         css += f".p{i}{{opacity:0;animation:p{i} {T}s {start}s infinite}}"
-        pieces.append(f'<g class="pc p{i}">{grid_group(px0, py0, pcw, pfs, grid_text(g, colors, plh / pcw))}</g>')
-    body.append(f'<g class="shards" clip-path="url(#pclip)" font-weight="bold">{"".join(pieces)}</g>')
+        pieces.append(f'<g class="pc p{i} still">{p.draw(g)}</g>')
+    defs = f'<clipPath id="pclip"><rect x="0" y="44" width="{f1(p.x + p.w + 20)}" height="{H - 50}"/></clipPath>'
+    return css, f'<g clip-path="url(#pclip)">{"".join(pieces)}</g>', defs
 
-    pw = cols * pcw
-    defs = (f'<clipPath id="pclip"><rect x="0" y="44" width="{f1(px0 + pw + 20)}" height="{H - 50}"/></clipPath>')
+
+def sweep(p, dense, cls, color, angle_deg, band, dur, begin, pause, opacity=1.0):
+    """A soft band that travels over a denser, brighter copy of the portrait."""
+    a = math.radians(angle_deg)
+    ux, uy = math.cos(a), math.sin(a)
+    # project the pane corners on the travel direction to know where to start and stop
+    proj = [(p.x + dx) * ux + (p.y + dy) * uy for dx in (0, p.w) for dy in (0, p.h)]
+    lo, hi = min(proj) - band, max(proj) + band
+    x1, y1 = lo * ux, lo * uy
+    x2, y2 = (lo + band) * ux, (lo + band) * uy
+    dist = hi - lo
+    gid = f"sw{cls}"
+    defs = (f'<linearGradient id="{gid}g" gradientUnits="userSpaceOnUse" x1="{f1(x1)}" y1="{f1(y1)}" '
+            f'x2="{f1(x2)}" y2="{f1(y2)}">'
+            f'<stop offset="0" stop-color="#000"/><stop offset=".5" stop-color="#fff" stop-opacity="1"/>'
+            f'<stop offset="1" stop-color="#000"/>'
+            f'<animateTransform attributeName="gradientTransform" type="translate" '
+            f'values="0 0;{f1(dist * ux)} {f1(dist * uy)};{f1(dist * ux)} {f1(dist * uy)}" '
+            f'keyTimes="0;{1 - pause:.3f};1" dur="{dur}s" begin="{begin}s" repeatCount="indefinite"/>'
+            f'</linearGradient>'
+            f'<mask id="{gid}" maskUnits="userSpaceOnUse" x="0" y="0" width="800" height="2000">'
+            f'<rect width="800" height="2000" fill="url(#{gid}g)"/></mask>')
+    css = f".{cls}{{fill:{color}}}"
+    body = (f'<g class="swp" mask="url(#{gid})" opacity="{opacity}">'
+            f'{p.draw(dense, {k: cls for k in p.colors})}</g>')
+    return css, body, defs
+
+
+def anim_print(t, cells, p, start, H, dense):
+    """Printed row by row like terminal output, then a scanner line passes now and then."""
+    dt = 0.045
+    css = (".pr{opacity:0;animation:pr .14s ease-out forwards}"
+           "@keyframes pr{from{opacity:0}to{opacity:1}}")
+    rows = {}
+    for (r, c), v in cells.items():
+        rows.setdefault(r, {})[(r, c)] = v
+    body = "".join(f'<g class="pr still" style="animation-delay:{start + r * dt:.3f}s">{p.draw(g)}</g>'
+                   for r, g in sorted(rows.items()))
+    # the print head: a bright line riding along the row being printed
+    end = p.rows * dt
+    css += (f".head{{opacity:0;animation:head {end:.2f}s steps({p.rows}) {start}s forwards}}"
+            f"@keyframes head{{0%{{opacity:1;transform:translateY(0)}}99.9%{{opacity:1;"
+            f"transform:translateY({f1(p.h)}px)}}100%{{opacity:0;transform:translateY({f1(p.h)}px)}}}}")
+    body += (f'<g class="head"><rect x="{f1(p.x - 4)}" y="{f1(p.y - p.lh * 0.85)}" width="{f1(p.w + 8)}" '
+             f'height="{f1(p.lh)}" fill="{t["prompt"]}" opacity=".16"/>'
+             f'<rect x="{f1(p.x - 4)}" y="{f1(p.y + p.lh * 0.15)}" width="{f1(p.w + 8)}" height="1.5" '
+             f'fill="{t["prompt"]}"/></g>')
+    c2, b2, d2 = sweep(p, dense, "hlp", t["scanhl"], 90, 46, 6.0, start + end + 0.6, 0.55)
+    return css + c2, body + b2, d2
+
+
+def anim_sand(t, cells, p, start, H):
+    """Grains rain down and settle from the bottom up, then the wind blows them away."""
+    T = 10.0
+    rnd = random.Random(5)
+    css = ""
+    parts = []
+    blocks = blocks_of(cells, 3, 3)
+    nbr = max(br for br, _ in blocks) + 1
+    nbc = max(bc for _, bc in blocks) + 1
+    for i, ((br, bc), g) in enumerate(sorted(blocks.items())):
+        rowf, colf = br / max(1, nbr - 1), bc / max(1, nbc - 1)
+        land = 0.02 + 0.30 * (1 - rowf) + rnd.uniform(0, 0.05)
+        fall = 0.07
+        gone = 0.62 + 0.22 * colf + 0.04 * rowf + rnd.uniform(0, 0.03)
+        blow = 0.09
+        dx, dy = rnd.uniform(40, 95), rnd.uniform(-45, -10)
+        drop = -rnd.uniform(26, 44)
+        kf = (f"0%{{transform:translateY({f1(drop)}px);opacity:0}}"
+              f"{land * 100:.2f}%{{transform:translateY({f1(drop)}px);opacity:0;animation-timing-function:cubic-bezier(.55,0,1,.45)}}"
+              f"{(land + fall) * 100:.2f}%{{transform:none;opacity:1}}"
+              f"{gone * 100:.2f}%{{transform:none;opacity:1;animation-timing-function:cubic-bezier(.4,0,.9,.6)}}"
+              f"{(gone + blow) * 100:.2f}%{{transform:translate({f1(dx)}px,{f1(dy)}px);opacity:0}}"
+              f"100%{{transform:translate({f1(dx)}px,{f1(dy)}px);opacity:0}}")
+        css += f"@keyframes s{i}{{{kf}}}.s{i}{{opacity:0;animation:s{i} {T}s {start}s infinite}}"
+        parts.append(f'<g class="s{i} still">{p.draw(g)}</g>')
+    defs = f'<clipPath id="pclip"><rect x="0" y="44" width="{f1(p.x + p.w + 24)}" height="{H - 50}"/></clipPath>'
+    return css, f'<g clip-path="url(#pclip)">{"".join(parts)}</g>', defs
+
+
+def anim_wave(t, cells, p, start, H, dense):
+    """The portrait stays; soft waves keep rolling over it, dots light up and thicken as they pass."""
+    css = (f".wv{{opacity:0;animation:fade .8s ease-out {start}s forwards}}")
+    body = f'<g class="wv still">{p.draw(cells)}</g>'
+    c1, b1, d1 = sweep(p, dense, "hlw", t["wavehl"], 55, 120, 3.6, start + 0.4, 0.0)
+    c2, b2, d2 = sweep(p, dense, "hlv", t["wavehl2"], 55, 70, 3.6, start + 2.2, 0.0, 0.8)
+    return css + c1 + c2, body + b1 + b2, d1 + d2
+
+
+def anim_decode(t, cells, p, start, H):
+    """Starts as flickering noise in the shape of the portrait and locks in from the face outward."""
+    T = 10.0
+    rnd = random.Random(9)
+    css = (f".rl{{opacity:0;animation:rl {T}s linear infinite}}"
+           f"@keyframes rl{{0%{{opacity:0}}3%{{opacity:1}}82%{{opacity:1}}85%{{opacity:0}}100%{{opacity:0}}}}"
+           f".nz{{animation:nz2 {T}s linear infinite}}"
+           f"@keyframes nz2{{0%{{opacity:1}}3%{{opacity:0}}82%{{opacity:0}}85%{{opacity:1}}100%{{opacity:1}}}}"
+           ".fa,.fb{animation:fl .18s steps(1) infinite}.fb{animation-delay:-.09s}"
+           "@keyframes fl{50%{opacity:0}}")
+    # the face is the centre of the reveal
+    face = [(r, c) for (r, c), (_, k) in cells.items() if k == "skin"]
+    fr = sum(r for r, _ in face) / len(face) * 0.5 + sum(r for r, _ in cells) / len(cells) * 0.5
+    fc = sum(c for _, c in face) / len(face)
+    blocks = blocks_of(cells, 4, 3)
+    far = max(math.hypot((br * 3 - fr) * 1.8, bc * 4 - fc) for br, bc in blocks) or 1
+    parts = []
+    for (br, bc), g in sorted(blocks.items()):
+        d = math.hypot((br * 3 + 1 - fr) * 1.8, bc * 4 + 1.5 - fc) / far
+        delay = start + 0.4 + d * 2.2 + rnd.uniform(0, 0.25)
+        na = {k: (chr(0x2800 + rnd.randrange(1, 256)), v[1]) for k, v in g.items()}
+        nb = {k: (chr(0x2800 + rnd.randrange(1, 256)), v[1]) for k, v in g.items()}
+        parts.append(f'<g class="nz noise" style="animation-delay:{delay:.2f}s">'
+                     f'<g class="fa">{p.draw(na)}</g><g class="fb">{p.draw(nb)}</g></g>'
+                     f'<g class="rl still" style="animation-delay:{delay:.2f}s">{p.draw(g)}</g>')
+    return css, "".join(parts), ""
+
+
+ANIMS = ("shatter", "print", "sand", "wave", "decode")
+
+
+def stack(theme, anim="decode"):
+    t = THEMES[theme]
+    W = 800
+    cells, rows, cols = portrait()
+    colors = {m: m[0] for m in ("ink", "hair", "skin", "teal")}
+    colors["shirt"] = "g"
+    x0, y0 = 30, 72
+    p = Pane(x0, y0 + 26, 5.3, rows, cols, colors)
+    H = round(70 + p.h + 64)
+    start = 0.9
+
+    css = BASE_CSS + """
+.ln{opacity:0;animation:fade .35s ease-out forwards}
+.sw{animation:sw 3s ease-in-out infinite}
+@keyframes sw{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+"""
+    css += "".join(f".{v}{{fill:{t[m]}}}" for m, v in colors.items())
+    body = [window(t, W, H, "rhmatzeka@jakarta: ~/stack")]
+    body.append(f'<text x="{x0}" y="{y0}" fill="{t["prompt"]}" font-size="14">$</text>')
+    body.append(f'<g font-size="14">{typed(x0 + 16, y0, "neofetch", 8.4, 0.2, 0.07, t["text"])}</g>')
+
+    if anim in ("print", "wave"):
+        dense, _, _ = portrait(density={"skin": 0.5, "shirt": 0.62, "teal": 0.75, "hair": 1.0})
+        c, b, defs = {"print": anim_print, "wave": anim_wave}[anim](t, cells, p, start, H, dense)
+    else:
+        c, b, defs = {"shatter": anim_shatter, "sand": anim_sand, "decode": anim_decode}[anim](t, cells, p, start, H)
+    css += c
+    body.append(f'<g font-weight="bold">{b}</g>')
+    pw = p.w
 
     # info column
     ix = x0 + pw + 30
@@ -502,7 +650,7 @@ def stack(theme):
         ("term", "Ghostty"),
         ("tools", "Obsidian · Git"),
     ]
-    iy = py0 + 30
+    iy = p.y + 30
     out = []
     for i, (k, v) in enumerate(info):
         yy = iy + i * ilh
@@ -531,7 +679,7 @@ def stack(theme):
                 f'<rect class="cur" x="{x0 + 16}" y="{cy - 12}" width="8.4" height="15" fill="{t["text"]}"/></g>')
     # without motion: the portrait, assembled and still
     css += """@media (prefers-reduced-motion:reduce){*{animation:none!important}
-.ty,.fade,.ln{opacity:1!important;transform:none!important}.pc{opacity:1!important;transform:none!important}}"""
+.ty,.fade,.ln,.still{opacity:1!important;transform:none!important}.noise,.swp,.head{display:none}}"""
     body_s = "".join(body)
     alt = ("Tech stack: TypeScript, React, Next.js, Svelte, Tailwind, Node.js, Solidity, Rust, Python, "
            "Laravel, Flutter, Postgres. Ships on Monad, Base, Solana, Ethereum, Avalanche, Algorand. "
@@ -567,6 +715,16 @@ def svg(w, h, css, defs, body, label):
 
 
 def main():
+    import sys
+    if len(sys.argv) > 2 and sys.argv[1] == "--preview":
+        # every portrait animation, for picking one; does not touch assets/
+        out = Path(sys.argv[2])
+        out.mkdir(parents=True, exist_ok=True)
+        for theme in THEMES:
+            for anim in ANIMS:
+                (out / f"stack-{anim}-{theme}.svg").write_text(stack(theme, anim), encoding="utf-8")
+        print("preview ok")
+        return
     for theme in THEMES:
         (ASSETS / f"ascii-hero-{theme}.svg").write_text(hero(theme), encoding="utf-8")
         (ASSETS / f"ascii-stack-{theme}.svg").write_text(stack(theme), encoding="utf-8")
