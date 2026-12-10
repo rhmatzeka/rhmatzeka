@@ -163,7 +163,7 @@ text{font-family:FONT;white-space:pre}
 @keyframes on{to{opacity:1}}
 .fade{opacity:0;animation:fade .5s ease-out forwards}
 @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-.cur{animation:blink 1.05s steps(1) infinite}
+.cur{animation:blink 1.6s steps(1) infinite}
 @keyframes blink{50%{opacity:0}}
 """.replace("FONT", FONT)
 
@@ -226,28 +226,27 @@ def hero(theme):
     W, H = 800, 440
     fs, cw, lh = 15, 9.0, 17.6
     x0 = 30
+    # Everything below changes in steps on a shared 0.1 s grid and stays still
+    # in between: an animated SVG inside <img> is repainted as a whole on every
+    # change, so smooth, never-ending motion would keep phones busy.
     T = 10.0          # name loop period
-    t0 = 0.9          # name first appears
+    t0 = 1.0          # name first appears
     css = BASE_CSS + f"""
-.real{{opacity:0;animation:real {T}s linear infinite}}
-@keyframes real{{0%{{opacity:0;filter:brightness(2.5)}}5%{{opacity:1;filter:none}}88%{{opacity:1}}91%{{opacity:0}}100%{{opacity:0}}}}
-.scr{{opacity:0;animation:scr {T}s linear infinite}}
-@keyframes scr{{0%{{opacity:1}}5%{{opacity:0}}88%{{opacity:0}}91%{{opacity:1}}100%{{opacity:1}}}}
-.na,.nb{{animation:nz .16s steps(1) infinite}}.nb{{animation-delay:-.08s}}
-@keyframes nz{{50%{{opacity:0}}}}
-.lift{{animation:lift 3.4s cubic-bezier(.4,0,.2,1) infinite}}
-@keyframes lift{{0%,34%,100%{{transform:none}}12%{{transform:translate(-3px,-7px)}}22%{{transform:translate(0,1px)}}}}
+.real{{opacity:0;animation:real {T}s step-end infinite}}
+@keyframes real{{0%{{opacity:0}}3%{{opacity:1}}88%{{opacity:0}}}}
+.scr{{opacity:0;animation:scr {T}s step-end infinite}}
+@keyframes scr{{0%{{opacity:1}}3%{{opacity:0}}88%{{opacity:1}}}}
+.shn{{opacity:0;animation:shn {T}s step-end infinite}}
+@keyframes shn{{0%{{opacity:0}}40%{{opacity:1}}42%{{opacity:0}}}}
 .tag{{opacity:0;animation:fade .45s ease-out forwards}}
-.bob{{animation:bob 3s ease-in-out infinite}}
-@keyframes bob{{0%,100%{{transform:translateY(0)}}50%{{transform:translateY(-5px)}}}}
 """
     body = [window(t, W, H, "rhmatzeka@jakarta: ~")]
     y = 72
     body.append(f'<text x="{x0}" y="{y}" fill="{t["prompt"]}" font-size="14">$</text>')
     body.append(f'<g font-size="14">{typed(x0 + 16, y, "whoami", 8.4, 0.25, 0.08, t["text"])}</g>')
 
-    # big name: decodes from noise, holds while a wave lifts each letter off its
-    # shadow, then dissolves back into noise and decodes again
+    # big name: decodes from noise, a highlight steps across it once, then it
+    # dissolves back into noise and decodes again
     name_svg, idx = [], 0
     for r, (word, satria_from) in enumerate((("RAHMAT", 99), ("EKA SATRIA", 4))):
         top = 104 + r * (6 * lh + 14)
@@ -259,54 +258,47 @@ def hero(theme):
                 continue
             is_s = li >= satria_from
             lx = x0 + col * cw
-            na, nb, blk, sh = [], [], [], []
+            na, blk, sh = [], [], []
             for k, line in enumerate(g):
                 yy = top + k * lh
                 blk.append(chars(lx, yy, "".join(c if c == "█" else " " for c in line), cw))
                 sh.append(chars(lx, yy, "".join(c if c not in " █" else " " for c in line), cw))
                 na.append(chars(lx, yy, "".join(" " if c == " " else NOISE[(k * 5 + j * 3 + idx * 7) % len(NOISE)]
                                                 for j, c in enumerate(line)), cw))
-                nb.append(chars(lx, yy, "".join(" " if c == " " else NOISE[(k * 3 + j * 7 + idx * 5 + 4) % len(NOISE)]
-                                                for j, c in enumerate(line)), cw))
-            d = t0 + idx * 0.06
+            d = f"animation-delay:{t0 + idx * 0.1:.1f}s"
             noise_col = t["satria"] if is_s else t["dim"]
             name_svg.append(
-                f'<g class="scr" style="animation-delay:{d - 0.25:.2f}s" fill="{noise_col}">'
-                f'<g class="na">{"".join(na)}</g><g class="nb">{"".join(nb)}</g></g>'
-                f'<g class="real" style="animation-delay:{d:.2f}s">'
+                f'<g class="scr" style="{d}" fill="{noise_col}">{"".join(na)}</g>'
+                f'<g class="real" style="{d}">'
                 f'<g fill="{t["satria_sh"] if is_s else t["name_sh"]}">{"".join(sh)}</g>'
-                f'<g class="lift" style="animation-delay:{2.2 + idx * 0.09:.2f}s" '
-                f'fill="url(#{"shP" if is_s else "shN"})">{"".join(blk)}</g></g>'
+                f'<g fill="{t["satria"] if is_s else t["name"]}">{"".join(blk)}</g>'
+                f'<g class="shn" style="{d}" fill="{t["shine"]}">{"".join(blk)}</g></g>'
             )
             col += len(g[0])
             idx += 1
     defs = []
-    for gid, base in (("shN", t["name"]), ("shP", t["satria"])):
-        defs.append(
-            f'<linearGradient id="{gid}" gradientUnits="userSpaceOnUse" x1="-300" y1="0" x2="-120" y2="70">'
-            f'<stop offset="0" stop-color="{base}"/><stop offset=".42" stop-color="{base}"/>'
-            f'<stop offset=".5" stop-color="{t["shine"]}"/><stop offset=".58" stop-color="{base}"/>'
-            f'<stop offset="1" stop-color="{base}"/>'
-            f'<animate attributeName="x1" values="-300;-300;800" keyTimes="0;.5;1" dur="4.5s" begin="2.4s" repeatCount="indefinite"/>'
-            f'<animate attributeName="x2" values="-120;-120;980" keyTimes="0;.5;1" dur="4.5s" begin="2.4s" repeatCount="indefinite"/>'
-            f'</linearGradient>'
-        )
     body.append(f'<g font-size="{fs}">{"".join(name_svg)}</g>')
 
     # spinning ASCII crystal where the old star was
-    frames = crystal_frames()
+    frames = crystal_frames(n=24)
     n = len(frames)
-    period = 3.6
-    css += flipbook_css("cf", period, n)
+    period = 4.8
+    # one turn (5 frames a second), then rest on the front view for as long
+    cycle = period * 2
+    css += (f".cf{{opacity:0;animation:cf {cycle}s step-end infinite}}"
+            f"@keyframes cf{{0%{{opacity:1}}{100 / (2 * n):.4f}%{{opacity:0}}}}"
+            f".cf0{{animation-name:cf0}}"
+            f"@keyframes cf0{{0%{{opacity:1}}{100 / (2 * n):.4f}%{{opacity:0}}50%{{opacity:1}}}}")
     gem_cls = {i: f"g{i}" for i in range(4)}
     css += "".join(f".g{i}{{fill:{c}}}" for i, c in enumerate(t["gem"]))
     gx, gy = W - 215, 50
     fr = "".join(
-        f'<g class="cf" style="animation-delay:{i * period / n:.3f}s">{grid_text(cells, gem_cls, 11.0 / 7.2)}</g>'
+        f'<g class="cf{" cf0" if i == 0 else ""}" style="animation-delay:{1.5 + i * period / n:.1f}s">'
+        f'{grid_text(cells, gem_cls, 11.0 / 7.2)}</g>'
         for i, cells in enumerate(frames)
     )
-    body.append(f'<g class="fade" style="animation-delay:1.5s"><g class="bob" font-weight="bold">'
-                f'{grid_group(gx, gy, 7.2, 12, fr)}</g></g>')
+    body.append(f'<g class="fade" style="animation-delay:1.5s" font-weight="bold">'
+                f'{grid_group(gx, gy, 7.2, 12, fr)}</g>')
 
     # tags as ASCII boxes
     ty0 = 104 + 2 * (6 * lh + 14) + 4
@@ -324,8 +316,8 @@ def hero(theme):
                 f'<text x="{x0}" y="{cy}" fill="{t["prompt"]}">$</text>'
                 f'<rect class="cur" x="{x0 + 16}" y="{cy - 12}" width="8.4" height="15" fill="{t["text"]}"/></g>')
     css += """@media (prefers-reduced-motion:reduce){*{animation:none!important}
-.ty,.fade,.tag,.real{opacity:1!important;transform:none!important}.scr,.cf{opacity:0!important}.cf0{opacity:1!important}}"""
-    body_s = "".join(body).replace('class="cf" style="animation-delay:0.000s"', 'class="cf cf0" style="animation-delay:0.000s"')
+.ty,.fade,.tag,.real{opacity:1!important;transform:none!important}.scr,.cf,.shn{opacity:0!important}.cf0{opacity:1!important}}"""
+    body_s = "".join(body)
     return svg(W, H, css, "".join(defs), body_s, "Hello, I'm Rahmat Eka Satria. Web3, AI agents, fullstack.")
 
 
@@ -572,30 +564,35 @@ def anim_wave(t, cells, p, start, H, dense):
 
 
 def anim_decode(t, cells, p, start, H):
-    """Starts as flickering noise in the shape of the portrait and locks in from the face outward."""
+    """Starts as noise in the shape of the portrait and locks in from the face outward.
+
+    Blocks that lock at the same moment share one group and everything changes
+    in steps, so the image is only repainted at those moments.
+    """
     T = 10.0
     rnd = random.Random(9)
-    css = (f".rl{{opacity:0;animation:rl {T}s linear infinite}}"
-           f"@keyframes rl{{0%{{opacity:0}}3%{{opacity:1}}82%{{opacity:1}}85%{{opacity:0}}100%{{opacity:0}}}}"
-           f".nz{{animation:nz2 {T}s linear infinite}}"
-           f"@keyframes nz2{{0%{{opacity:1}}3%{{opacity:0}}82%{{opacity:0}}85%{{opacity:1}}100%{{opacity:1}}}}"
-           ".fa,.fb{animation:fl .18s steps(1) infinite}.fb{animation-delay:-.09s}"
-           "@keyframes fl{50%{opacity:0}}")
+    css = (f".rl{{opacity:0;animation:rl {T}s step-end infinite}}"
+           f"@keyframes rl{{0%{{opacity:0}}3%{{opacity:1}}82%{{opacity:0}}}}"
+           f".nz{{animation:nz2 {T}s step-end infinite}}"
+           f"@keyframes nz2{{0%{{opacity:1}}3%{{opacity:0}}82%{{opacity:1}}}}")
     # the face is the centre of the reveal
     face = [(r, c) for (r, c), (_, k) in cells.items() if k == "skin"]
     fr = sum(r for r, _ in face) / len(face) * 0.5 + sum(r for r, _ in cells) / len(cells) * 0.5
     fc = sum(c for _, c in face) / len(face)
     blocks = blocks_of(cells, 4, 3)
     far = max(math.hypot((br * 3 - fr) * 1.8, bc * 4 - fc) for br, bc in blocks) or 1
-    parts = []
+    moments = {}
     for (br, bc), g in sorted(blocks.items()):
-        d = math.hypot((br * 3 + 1 - fr) * 1.8, bc * 4 + 1.5 - fc) / far
-        delay = start + 0.4 + d * 2.2 + rnd.uniform(0, 0.25)
-        na = {k: (chr(0x2800 + rnd.randrange(1, 256)), v[1]) for k, v in g.items()}
-        nb = {k: (chr(0x2800 + rnd.randrange(1, 256)), v[1]) for k, v in g.items()}
-        parts.append(f'<g class="nz noise" style="animation-delay:{delay:.2f}s">'
-                     f'<g class="fa">{p.draw(na)}</g><g class="fb">{p.draw(nb)}</g></g>'
-                     f'<g class="rl still" style="animation-delay:{delay:.2f}s">{p.draw(g)}</g>')
+        dist = math.hypot((br * 3 + 1 - fr) * 1.8, bc * 4 + 1.5 - fc) / far
+        moment = round(start + 0.4 + dist * 2.2 + rnd.uniform(0, 0.25), 1)
+        real, noise = moments.setdefault(moment, ({}, {}))
+        real.update(g)
+        noise.update({k: (chr(0x2800 + rnd.randrange(1, 256)), v[1]) for k, v in g.items()})
+    parts = []
+    for moment, (real, noise) in sorted(moments.items()):
+        d = f"animation-delay:{moment:.1f}s"
+        parts.append(f'<g class="nz noise" style="{d}">{p.draw(noise)}</g>'
+                     f'<g class="rl still" style="{d}">{p.draw(real)}</g>')
     return css, "".join(parts), ""
 
 
@@ -615,8 +612,6 @@ def stack(theme, anim="decode"):
 
     css = BASE_CSS + """
 .ln{opacity:0;animation:fade .35s ease-out forwards}
-.sw{animation:sw 3s ease-in-out infinite}
-@keyframes sw{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
 """
     css += "".join(f".{v}{{fill:{t[m]}}}" for m, v in colors.items())
     body = [window(t, W, H, "rhmatzeka@jakarta: ~/stack")]
@@ -668,8 +663,7 @@ def stack(theme, anim="decode"):
     blocks = []
     for i, c in enumerate((t["ink"], PINK, YELLOW, GREEN, BLUE, LILAC, t["dim"], t["text"])):
         xs = " ".join(f1(ix + (i * 3 + j) * icw) for j in range(3))
-        blocks.append(f'<g class="sw" style="animation-delay:{-i * 0.25:.2f}s">'
-                      f'<text x="{xs}" y="{by}" fill="{c}" font-size="{ifs + 2}">███</text></g>')
+        blocks.append(f'<text x="{xs}" y="{by}" fill="{c}" font-size="{ifs + 2}">███</text>')
     out.append(f'<g class="ln" style="animation-delay:{0.6 + len(info) * 0.1:.2f}s">{"".join(blocks)}</g>')
     body.append(f'<g font-size="{ifs}">{"".join(out)}</g>')
 
@@ -706,17 +700,17 @@ def btn_type(label, c, idx):
     fs, cw, h, pad = 15, 9.0, 40, 14
     cmd = f"open {label}"
     w = pad * 2 + (len(cmd) + 3) * cw
-    T, step = 9.0, 0.055
-    base = 0.4 + idx * 0.45
-    css = (f".ch{{opacity:0;animation:ch {T}s linear infinite}}"
-           f"@keyframes ch{{0%{{opacity:0}}0.5%{{opacity:1}}90%{{opacity:1}}90.5%{{opacity:0}}100%{{opacity:0}}}}"
-           ".bl{animation:bl 1s steps(1) infinite}@keyframes bl{50%{opacity:0}}")
+    T, step = 12.0, 0.1  # whole 0.1 s steps: fewer repaints, and they line up
+    base = 0.5 + idx * 0.5
+    css = (f".ch{{opacity:0;animation:ch {T}s step-end infinite}}"
+           f"@keyframes ch{{0%{{opacity:1}}90%{{opacity:0}}}}"
+           ".bl{animation:bl 1.6s steps(1) infinite}@keyframes bl{50%{opacity:0}}")
     x0 = pad + 2 * cw
     span = len(cmd) * step / T * 100
     css += (f".cu{{animation:cu {T}s {base:.2f}s infinite}}"
             f"@keyframes cu{{0%{{transform:none;animation-timing-function:steps({len(cmd)},end)}}"
-            f"{span:.2f}%{{transform:translateX({f1(len(cmd) * cw)}px)}}90%{{transform:translateX({f1(len(cmd) * cw)}px)}}"
-            f"90.5%{{transform:none}}100%{{transform:none}}}}")
+            f"{span:.2f}%{{transform:translateX({f1(len(cmd) * cw)}px);animation-timing-function:step-end}}"
+            f"90%{{transform:none}}}}")
     parts = [f'<rect x="1" y="1" width="{f1(w - 2)}" height="{h - 2}" rx="8" fill="{c["bg"]}" stroke="{c["edge"]}" stroke-opacity=".45"/>',
              f'<text x="{pad}" y="26" fill="{c["prompt"]}">$</text>']
     for i, ch in enumerate(cmd):
@@ -724,7 +718,7 @@ def btn_type(label, c, idx):
             col = c["fg"] if i >= 5 else c["dim"]
             op = "" if i >= 5 else ' fill-opacity=".7"'
             parts.append(f'<text class="ch rv" x="{f1(x0 + i * cw)}" y="26" fill="{col}"{op} '
-                         f'style="animation-delay:{base + i * step:.3f}s">{escape(ch)}</text>')
+                         f'style="animation-delay:{base + i * step:.1f}s">{escape(ch)}</text>')
     parts.append(f'<g class="cu"><rect class="bl" x="{f1(x0)}" y="13" width="{f1(cw)}" height="17" fill="{c["fg"]}"/></g>')
     return round(w), h, css, f'<g font-size="{fs}" font-weight="bold">{"".join(parts)}</g>'
 
