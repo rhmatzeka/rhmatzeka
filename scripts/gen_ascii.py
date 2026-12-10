@@ -690,22 +690,126 @@ def stack(theme, anim="decode"):
 # ---------------------------------------------------------------- buttons
 
 BUTTONS = [("portfolio", YELLOW), ("linkedin", BLUE), ("email", PINK), ("telegram", GREEN), ("instagram", LILAC)]
+BUTTON_STYLES = ("type", "snake", "key", "decode")
+STILL = "@media (prefers-reduced-motion:reduce){*{animation:none!important}.rv{opacity:1!important}.nv{opacity:0!important}}"
 
 
-def button(label, color):
-    cw, fs, h = 9.6, 16, 40
+def btn_colors(theme, color):
+    """Dark: dark key, coloured text. Light: coloured key, ink text (like the light cards)."""
+    if theme == "dark":
+        return dict(bg="#0d1117", fg=color, edge=color, prompt=GREEN, dim=color)
+    return dict(bg=color, fg="#111111", edge="#111111", prompt="#111111", dim="#111111")
+
+
+def btn_type(label, c, idx):
+    """A prompt that types `$ open <label>` with a moving cursor, and retypes every few seconds."""
+    fs, cw, h, pad = 15, 9.0, 40, 14
+    cmd = f"open {label}"
+    w = pad * 2 + (len(cmd) + 3) * cw
+    T, step = 9.0, 0.055
+    base = 0.4 + idx * 0.45
+    css = (f".ch{{opacity:0;animation:ch {T}s linear infinite}}"
+           f"@keyframes ch{{0%{{opacity:0}}0.5%{{opacity:1}}90%{{opacity:1}}90.5%{{opacity:0}}100%{{opacity:0}}}}"
+           ".bl{animation:bl 1s steps(1) infinite}@keyframes bl{50%{opacity:0}}")
+    x0 = pad + 2 * cw
+    span = len(cmd) * step / T * 100
+    css += (f".cu{{animation:cu {T}s {base:.2f}s infinite}}"
+            f"@keyframes cu{{0%{{transform:none;animation-timing-function:steps({len(cmd)},end)}}"
+            f"{span:.2f}%{{transform:translateX({f1(len(cmd) * cw)}px)}}90%{{transform:translateX({f1(len(cmd) * cw)}px)}}"
+            f"90.5%{{transform:none}}100%{{transform:none}}}}")
+    parts = [f'<rect x="1" y="1" width="{f1(w - 2)}" height="{h - 2}" rx="8" fill="{c["bg"]}" stroke="{c["edge"]}" stroke-opacity=".45"/>',
+             f'<text x="{pad}" y="26" fill="{c["prompt"]}">$</text>']
+    for i, ch in enumerate(cmd):
+        if ch != " ":
+            col = c["fg"] if i >= 5 else c["dim"]
+            op = "" if i >= 5 else ' fill-opacity=".7"'
+            parts.append(f'<text class="ch rv" x="{f1(x0 + i * cw)}" y="26" fill="{col}"{op} '
+                         f'style="animation-delay:{base + i * step:.3f}s">{escape(ch)}</text>')
+    parts.append(f'<g class="cu"><rect class="bl" x="{f1(x0)}" y="13" width="{f1(cw)}" height="17" fill="{c["fg"]}"/></g>')
+    return round(w), h, css, f'<g font-size="{fs}" font-weight="bold">{"".join(parts)}</g>'
+
+
+def ascii_box(label, cw, lh, x, y):
+    inner = f" {label} ↗ "
+    rows = ["╭" + "─" * len(inner) + "╮", "│" + inner + "│", "╰" + "─" * len(inner) + "╯"]
+    return rows, [(x, y + k * lh) for k in range(3)]
+
+
+def btn_snake(label, c, idx):
+    """An ASCII box whose border has a bright spot running around it."""
+    fs, cw, lh, pad = 16, 9.6, 17, 8
+    rows, pos = ascii_box(label, cw, lh, pad, 19)
+    n_w = len(rows[0])
+    w, h = pad * 2 + n_w * cw, 61
+    # perimeter in order: top left->right, right side, bottom right->left, left side
+    per = [(0, j) for j in range(n_w)] + [(1, n_w - 1)] + [(2, j) for j in range(n_w - 1, -1, -1)] + [(1, 0)]
+    P = 2.6
+    css = (f".b{{opacity:.22;animation:sn {P}s linear infinite}}"
+           f"@keyframes sn{{0%{{opacity:1}}24%{{opacity:.22}}100%{{opacity:.22}}}}")
+    parts = [f'<rect x="1" y="1" width="{f1(w - 2)}" height="{h - 2}" rx="8" fill="{c["bg"]}"/>']
+    for k, (r, j) in enumerate(per):
+        x, y = pos[r][0] + j * cw, pos[r][1]
+        d = -P * (1 - k / len(per)) - idx * 0.37
+        parts.append(f'<text class="b" x="{f1(x)}" y="{y}" style="animation-delay:{d:.3f}s">{escape(rows[r][j])}</text>')
+    mid = rows[1][1:-1]
+    parts.append(f'<g fill="{c["fg"]}">{chars(pos[1][0] + cw, pos[1][1], mid, cw)}</g>')
+    return round(w), h, css, f'<g font-size="{fs}" font-weight="bold" fill="{c["edge"]}">{"".join(parts)}</g>'
+
+
+def btn_key(label, c, idx):
+    """A keycap with a shadow; the keys get pressed one after another, like someone typing."""
+    fs, cw, lh, pad, off = 16, 9.6, 17, 6, 3
+    rows, pos = ascii_box(label, cw, lh, pad, 18)
+    n_w = len(rows[0])
+    w, h = pad * 2 + n_w * cw + off + 2, 61
+    T = 5.0
+    css = (f".kp{{animation:kp {T}s cubic-bezier(.3,0,.3,1) infinite}}"
+           f"@keyframes kp{{0%,9%,100%{{transform:none}}3%,5%{{transform:translate({off}px,{off}px)}}}}")
+    shadow = "".join(chars(x + off, y + off, r, cw) for r, (x, y) in zip(rows, pos))
+    front = "".join(chars(x, y, r, cw) for r, (x, y) in zip((rows[0], rows[1][0] + " " * (n_w - 2) + rows[1][-1], rows[2]), pos))
+    label_t = chars(pos[1][0] + cw, pos[1][1], rows[1][1:-1], cw)
+    face = (f'<rect x="{f1(pad + cw * 0.5)}" y="{f1(pos[0][1] - lh * 0.3)}" width="{f1((n_w - 1) * cw)}" '
+            f'height="{f1(lh * 2.6)}" fill="{c["bg"]}"/>')
+    body = (f'<rect x="1" y="1" width="{f1(w - 2)}" height="{h - 2}" rx="8" fill="{c["bg"]}"/>'
+            f'<g fill="{c["edge"]}" opacity=".35">{shadow}</g>'
+            f'<g class="kp" style="animation-delay:{0.6 + idx * 0.42:.2f}s">{face}'
+            f'<g fill="{c["edge"]}">{front}</g><g fill="{c["fg"]}">{label_t}</g></g>')
+    return round(w), h, css, f'<g font-size="{fs}" font-weight="bold">{body}</g>'
+
+
+def btn_decode(label, c, idx):
+    """`[ > label ↗ ]` whose name scrambles and decodes again, like the header and the portrait."""
+    fs, cw, h, pad = 16, 9.6, 40, 12
     line = f"[ > {label} ↗ ]"
-    w = len(line) * cw + 24
-    css = (f"text{{font-family:{FONT};white-space:pre}}"
-           ".arr{animation:nudge 2.6s ease-in-out infinite}"
-           "@keyframes nudge{0%,70%,100%{transform:none}80%{transform:translate(2px,-2px)}}"
-           "@media (prefers-reduced-motion:reduce){*{animation:none!important}}")
-    ai = line.index("↗")
-    body = (f'<rect x="1" y="1" width="{w - 2:.0f}" height="{h - 2}" rx="8" fill="#0d1117" stroke="{color}" stroke-opacity=".35"/>'
-            f'<g fill="{color}" font-size="{fs}" font-weight="bold">'
-            + chars(12, 26, line.replace("↗", " "), cw)
-            + f'<g class="arr">{chars(12 + ai * cw, 26, "↗", cw)}</g></g>')
-    return svg(round(w), h, css, "", body, label)
+    w = pad * 2 + len(line) * cw
+    T = 8.0
+    base = 0.3 + idx * 0.4
+    css = (f".rv{{opacity:0;animation:rv {T}s linear infinite}}"
+           f"@keyframes rv{{0%{{opacity:0}}1%{{opacity:1}}84%{{opacity:1}}85%{{opacity:0}}100%{{opacity:0}}}}"
+           f".nv{{animation:nv {T}s linear infinite}}"
+           f"@keyframes nv{{0%{{opacity:1}}1%{{opacity:0}}84%{{opacity:0}}85%{{opacity:1}}100%{{opacity:1}}}}"
+           ".na,.nb{animation:fl .14s steps(1) infinite}.nb{animation-delay:-.07s}@keyframes fl{50%{opacity:0}}")
+    rnd = random.Random(label)
+    start = line.index(label)
+    parts = [f'<rect x="1" y="1" width="{f1(w - 2)}" height="{h - 2}" rx="8" fill="{c["bg"]}" stroke="{c["edge"]}" stroke-opacity=".45"/>']
+    fixed = "".join(ch if not (start <= i < start + len(label)) else " " for i, ch in enumerate(line))
+    parts.append(chars(pad, 26, fixed, cw, fill=c["fg"]))
+    for j, ch in enumerate(label):
+        x = pad + (start + j) * cw
+        d = base + j * 0.06
+        na, nb = rnd.choice(NOISE), rnd.choice(NOISE)
+        parts.append(f'<g class="nv" style="animation-delay:{d:.2f}s" fill="{c["dim"]}" fill-opacity=".6">'
+                     f'<text class="na" x="{f1(x)}" y="26">{escape(na)}</text><text class="nb" x="{f1(x)}" y="26">{escape(nb)}</text></g>'
+                     f'<text class="rv" x="{f1(x)}" y="26" fill="{c["fg"]}" style="animation-delay:{d:.2f}s">{escape(ch)}</text>')
+    return round(w), h, css, f'<g font-size="{fs}" font-weight="bold">{"".join(parts)}</g>'
+
+
+def button(label, color, theme="dark", style="decode", idx=0):
+    c = btn_colors(theme, color)
+    fn = {"type": btn_type, "snake": btn_snake, "key": btn_key, "decode": btn_decode}[style]
+    w, h, css, body = fn(label, c, idx)
+    css = f"text{{font-family:{FONT};white-space:pre}}" + css + STILL
+    return svg(w, h, css, "", body, label)
 
 
 def svg(w, h, css, defs, body, label):
@@ -723,6 +827,10 @@ def main():
         for theme in THEMES:
             for anim in ANIMS:
                 (out / f"stack-{anim}-{theme}.svg").write_text(stack(theme, anim), encoding="utf-8")
+            for style in BUTTON_STYLES:
+                for i, (name, color) in enumerate(BUTTONS):
+                    (out / f"btn-{style}-{name}-{theme}.svg").write_text(
+                        button(name, color, theme, style, i), encoding="utf-8")
         print("preview ok")
         return
     for theme in THEMES:
