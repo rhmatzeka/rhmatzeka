@@ -5,8 +5,15 @@ Every character gets its own x position, so the grid stays aligned no matter
 which monospace font the viewer's browser picks. All motion is CSS inside the
 SVG (GitHub keeps it when it shows the image). The crystal is rendered here
 in Python as frames, the way donut.c does it, and the SVG flips through them.
-The portrait is drawn in braille dots and broken into pieces that fly apart
-and back together.
+The portrait is drawn in braille dots and locks in from noise.
+
+Static first: without any animation (GitHub's mobile app, Safari before it
+starts the animation, battery saver, "animated images" turned off) the SVG
+must show the finished picture. So the base style of every element is its
+final state, things that are hidden in that state carry opacity="0" as an
+attribute (also understood by renderers that skip <style>), and animations
+hide what is still to come with animation-fill-mode: backwards instead of a
+base opacity:0.
 
 Usage: python3 scripts/gen_ascii.py   (writes into assets/)
 """
@@ -159,9 +166,9 @@ def window(t, w, h, title):
 
 BASE_CSS = """
 text{font-family:FONT;white-space:pre}
-.ty{opacity:0;animation:on .01s forwards}
-@keyframes on{to{opacity:1}}
-.fade{opacity:0;animation:fade .5s ease-out forwards}
+.ty{animation:on .01s backwards}
+@keyframes on{from,to{opacity:0}}
+.fade{animation:fade .5s ease-out backwards}
 @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .cur{animation:blink 1.6s steps(1) infinite}
 @keyframes blink{50%{opacity:0}}
@@ -232,13 +239,13 @@ def hero(theme):
     T = 10.0          # name loop period
     t0 = 1.0          # name first appears
     css = BASE_CSS + f"""
-.real{{opacity:0;animation:real {T}s step-end infinite}}
-@keyframes real{{0%{{opacity:0}}3%{{opacity:1}}88%{{opacity:0}}}}
-.scr{{opacity:0;animation:scr {T}s step-end infinite}}
-@keyframes scr{{0%{{opacity:1}}3%{{opacity:0}}88%{{opacity:1}}}}
-.shn{{opacity:0;animation:shn {T}s step-end infinite}}
-@keyframes shn{{0%{{opacity:0}}40%{{opacity:1}}42%{{opacity:0}}}}
-.tag{{opacity:0;animation:fade .45s ease-out forwards}}
+.real{{animation:real {T}s step-end infinite backwards}}
+@keyframes real{{0%{{opacity:0}}3%{{opacity:1}}88%{{opacity:0}}100%{{opacity:0}}}}
+.scr{{animation:scr {T}s step-end infinite}}
+@keyframes scr{{0%{{opacity:1}}3%{{opacity:0}}88%{{opacity:1}}100%{{opacity:1}}}}
+.shn{{animation:shn {T}s step-end infinite}}
+@keyframes shn{{0%{{opacity:0}}40%{{opacity:1}}42%{{opacity:0}}100%{{opacity:0}}}}
+.tag{{animation:fade .45s ease-out backwards}}
 """
     body = [window(t, W, H, "rhmatzeka@jakarta: ~")]
     y = 72
@@ -268,11 +275,11 @@ def hero(theme):
             d = f"animation-delay:{t0 + idx * 0.1:.1f}s"
             noise_col = t["satria"] if is_s else t["dim"]
             name_svg.append(
-                f'<g class="scr" style="{d}" fill="{noise_col}">{"".join(na)}</g>'
+                f'<g class="scr" opacity="0" style="{d}" fill="{noise_col}">{"".join(na)}</g>'
                 f'<g class="real" style="{d}">'
                 f'<g fill="{t["satria_sh"] if is_s else t["name_sh"]}">{"".join(sh)}</g>'
                 f'<g fill="{t["satria"] if is_s else t["name"]}">{"".join(blk)}</g>'
-                f'<g class="shn" style="{d}" fill="{t["shine"]}">{"".join(blk)}</g></g>'
+                f'<g class="shn" opacity="0" style="{d}" fill="{t["shine"]}">{"".join(blk)}</g></g>'
             )
             col += len(g[0])
             idx += 1
@@ -285,19 +292,21 @@ def hero(theme):
     period = 4.8
     # one turn (5 frames a second), then rest on the front view for as long
     cycle = period * 2
-    css += (f".cf{{opacity:0;animation:cf {cycle}s step-end infinite}}"
-            f"@keyframes cf{{0%{{opacity:1}}{100 / (2 * n):.4f}%{{opacity:0}}}}"
+    # frame 0 is the resting front view, so it is the one a still image shows
+    css += (f".cf{{animation:cf {cycle}s step-end infinite}}"
+            f"@keyframes cf{{0%{{opacity:1}}{100 / (2 * n):.4f}%{{opacity:0}}100%{{opacity:0}}}}"
             f".cf0{{animation-name:cf0}}"
-            f"@keyframes cf0{{0%{{opacity:1}}{100 / (2 * n):.4f}%{{opacity:0}}50%{{opacity:1}}}}")
+            f"@keyframes cf0{{0%{{opacity:1}}{100 / (2 * n):.4f}%{{opacity:0}}50%{{opacity:1}}100%{{opacity:1}}}}")
     gem_cls = {i: f"g{i}" for i in range(4)}
     css += "".join(f".g{i}{{fill:{c}}}" for i, c in enumerate(t["gem"]))
     gx, gy = W - 215, 50
     fr = "".join(
-        f'<g class="cf{" cf0" if i == 0 else ""}" style="animation-delay:{1.5 + i * period / n:.1f}s">'
+        f'<g class="cf{" cf0" if i == 0 else ""}"{"" if i == 0 else ' opacity="0"'} '
+        f'style="animation-delay:{1.5 + i * period / n:.1f}s">'
         f'{grid_text(cells, gem_cls, 11.0 / 7.2)}</g>'
         for i, cells in enumerate(frames)
     )
-    body.append(f'<g class="fade" style="animation-delay:1.5s" font-weight="bold">'
+    body.append(f'<g class="fade" style="animation-delay:1.5s" font-weight="bold" fill="{t["gem"][0]}">'
                 f'{grid_group(gx, gy, 7.2, 12, fr)}</g>')
 
     # tags as ASCII boxes
@@ -315,8 +324,8 @@ def hero(theme):
     body.append(f'<g class="fade" style="animation-delay:2.4s" font-size="14">'
                 f'<text x="{x0}" y="{cy}" fill="{t["prompt"]}">$</text>'
                 f'<rect class="cur" x="{x0 + 16}" y="{cy - 12}" width="8.4" height="15" fill="{t["text"]}"/></g>')
-    css += """@media (prefers-reduced-motion:reduce){*{animation:none!important}
-.ty,.fade,.tag,.real{opacity:1!important;transform:none!important}.scr,.cf,.shn{opacity:0!important}.cf0{opacity:1!important}}"""
+    # the still picture is the base style, so reduced motion only stops things
+    css += "@media (prefers-reduced-motion:reduce){*{animation:none!important}}"
     body_s = "".join(body)
     return svg(W, H, css, "".join(defs), body_s, "Hello, I'm Rahmat Eka Satria. Web3, AI agents, fullstack.")
 
@@ -571,10 +580,11 @@ def anim_decode(t, cells, p, start, H):
     """
     T = 10.0
     rnd = random.Random(9)
-    css = (f".rl{{opacity:0;animation:rl {T}s step-end infinite}}"
-           f"@keyframes rl{{0%{{opacity:0}}3%{{opacity:1}}82%{{opacity:0}}}}"
-           f".nz{{animation:nz2 {T}s step-end infinite}}"
-           f"@keyframes nz2{{0%{{opacity:1}}3%{{opacity:0}}82%{{opacity:1}}}}")
+    # still: the assembled portrait; noise only shows while animating
+    css = (f".rl{{animation:rl {T}s step-end infinite backwards}}"
+           f"@keyframes rl{{0%{{opacity:0}}3%{{opacity:1}}82%{{opacity:0}}100%{{opacity:0}}}}"
+           f".nz{{animation:nz2 {T}s step-end infinite backwards}}"
+           f"@keyframes nz2{{0%{{opacity:1}}3%{{opacity:0}}82%{{opacity:1}}100%{{opacity:1}}}}")
     # the face is the centre of the reveal
     face = [(r, c) for (r, c), (_, k) in cells.items() if k == "skin"]
     fr = sum(r for r, _ in face) / len(face) * 0.5 + sum(r for r, _ in cells) / len(cells) * 0.5
@@ -591,7 +601,7 @@ def anim_decode(t, cells, p, start, H):
     parts = []
     for moment, (real, noise) in sorted(moments.items()):
         d = f"animation-delay:{moment:.1f}s"
-        parts.append(f'<g class="nz noise" style="{d}">{p.draw(noise)}</g>'
+        parts.append(f'<g class="nz noise" opacity="0" style="{d}">{p.draw(noise)}</g>'
                      f'<g class="rl still" style="{d}">{p.draw(real)}</g>')
     return css, "".join(parts), ""
 
@@ -611,7 +621,7 @@ def stack(theme, anim="decode"):
     start = 0.9
 
     css = BASE_CSS + """
-.ln{opacity:0;animation:fade .35s ease-out forwards}
+.ln{animation:fade .35s ease-out backwards}
 """
     css += "".join(f".{v}{{fill:{t[m]}}}" for m, v in colors.items())
     body = [window(t, W, H, "rhmatzeka@jakarta: ~/stack")]
@@ -624,7 +634,7 @@ def stack(theme, anim="decode"):
     else:
         c, b, defs = {"shatter": anim_shatter, "sand": anim_sand, "decode": anim_decode}[anim](t, cells, p, start, H)
     css += c
-    body.append(f'<g font-weight="bold">{b}</g>')
+    body.append(f'<g font-weight="bold" fill="{t["ink"]}">{b}</g>')
     pw = p.w
 
     # info column
@@ -702,15 +712,20 @@ def btn_type(label, c, idx):
     w = pad * 2 + (len(cmd) + 3) * cw
     T, step = 12.0, 0.1  # whole 0.1 s steps: fewer repaints, and they line up
     base = 0.5 + idx * 0.5
-    css = (f".ch{{opacity:0;animation:ch {T}s step-end infinite}}"
-           f"@keyframes ch{{0%{{opacity:1}}90%{{opacity:0}}}}"
+    # Still: the whole command with the cursor after it. Each loop starts with
+    # the command cleared (the last 10% of the old loop), so a character's
+    # delay is moved back by that much and `backwards` keeps it hidden before.
+    clear = 0.1 * T
+    css = (f".ch{{animation:ch {T}s step-end infinite backwards}}"
+           f"@keyframes ch{{0%{{opacity:0}}10%{{opacity:1}}100%{{opacity:1}}}}"
            ".bl{animation:bl 1.6s steps(1) infinite}@keyframes bl{50%{opacity:0}}")
     x0 = pad + 2 * cw
     span = len(cmd) * step / T * 100
-    css += (f".cu{{animation:cu {T}s {base:.2f}s infinite}}"
-            f"@keyframes cu{{0%{{transform:none;animation-timing-function:steps({len(cmd)},end)}}"
-            f"{span:.2f}%{{transform:translateX({f1(len(cmd) * cw)}px);animation-timing-function:step-end}}"
-            f"90%{{transform:none}}}}")
+    back = f1(-len(cmd) * cw)
+    css += (f".cu{{animation:cu {T}s {base:.2f}s infinite backwards}}"
+            f"@keyframes cu{{0%{{transform:translateX({back}px);animation-timing-function:steps({len(cmd)},end)}}"
+            f"{span:.2f}%{{transform:none;animation-timing-function:step-end}}"
+            f"90%{{transform:translateX({back}px)}}100%{{transform:translateX({back}px)}}}}")
     parts = [f'<rect x="1" y="1" width="{f1(w - 2)}" height="{h - 2}" rx="8" fill="{c["bg"]}" stroke="{c["edge"]}" stroke-opacity=".45"/>',
              f'<text x="{pad}" y="26" fill="{c["prompt"]}">$</text>']
     for i, ch in enumerate(cmd):
@@ -718,8 +733,8 @@ def btn_type(label, c, idx):
             col = c["fg"] if i >= 5 else c["dim"]
             op = "" if i >= 5 else ' fill-opacity=".7"'
             parts.append(f'<text class="ch rv" x="{f1(x0 + i * cw)}" y="26" fill="{col}"{op} '
-                         f'style="animation-delay:{base + i * step:.1f}s">{escape(ch)}</text>')
-    parts.append(f'<g class="cu"><rect class="bl" x="{f1(x0)}" y="13" width="{f1(cw)}" height="17" fill="{c["fg"]}"/></g>')
+                         f'style="animation-delay:{round(base + i * step, 1) - clear:.1f}s">{escape(ch)}</text>')
+    parts.append(f'<g class="cu"><rect class="bl" x="{f1(x0 + len(cmd) * cw)}" y="13" width="{f1(cw)}" height="17" fill="{c["fg"]}"/></g>')
     return round(w), h, css, f'<g font-size="{fs}" font-weight="bold">{"".join(parts)}</g>'
 
 
@@ -808,7 +823,7 @@ def button(label, color, theme="dark", style="type", idx=0):
 
 def svg(w, h, css, defs, body, label):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" '
-            f'role="img" aria-label="{escape(label)}"><style>{css}</style>'
+            f'role="img" aria-label="{escape(label)}" font-family="{FONT}"><style>{css}</style>'
             f"<defs>{defs}</defs>{body}</svg>\n")
 
 
