@@ -693,7 +693,7 @@ def stack(theme, anim="decode"):
 
 # ---------------------------------------------------------------- buttons
 
-BUTTONS = [("portfolio", YELLOW), ("linkedin", BLUE), ("email", PINK), ("telegram", GREEN), ("instagram", LILAC)]
+BUTTONS = [("portfolio", YELLOW), ("email", PINK), ("telegram", GREEN), ("instagram", LILAC)]
 BUTTON_STYLES = ("type", "snake", "key", "decode")
 STILL = "@media (prefers-reduced-motion:reduce){*{animation:none!important}.rv{opacity:1!important}.nv{opacity:0!important}}"
 
